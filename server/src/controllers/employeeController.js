@@ -1,0 +1,419 @@
+import crypto from "node:crypto";
+import { Employee } from "../models/Employee.js";
+import { EmployeeImportBatch } from "../models/EmployeeImportBatch.js";
+import { decryptEmployeePayload } from "../services/employees/employeeDecryptionService.js";
+import { parseAndValidateEmployeeExcel } from "../services/employees/excelParserService.js";
+import { encryptCustomerPayload } from "../services/encryption/envelopeEncryptionService.js";
+import { recordAuditLog } from "../utils/auditLogger.js";
+import { computeLookupHash } from "../utils/lookupHash.js";
+
+const CONCURRENCY_LIMIT = 5;
+
+export async function previewEmployeeImport(req, res, next) {
+  try {
+    if (!req.file) {
+      return res.status(400).json({
+        status: "error",
+        message: "No .xlsx file uploaded",
+      });
+    }
+
+    const originalName = (req.file.originalname || "").toLowerCase();
+    if (!originalName.endsWith(".xlsx")) {
+      return res.status(400).json({
+        status: "error",
+        message: "Only .xlsx files are accepted",
+      });
+    }
+
+    await recordAuditLog({
+      req,
+      actor: req.user,
+      action: "EMPLOYEE_IMPORT_UPLOAD_INITIATED",
+      resourceType: "EmployeeImportBatch",
+      metadata: { sizeBytes: req.file.size },
+    });
+
+    const result = await parseAndValidateEmployeeExcel(req.file.buffer);
+    const batchId = crypto.randomUUID();
+
+    const encryptedStagedPayload = await encryptCustomerPayload(
+      result.validRecords,
+      `employee-batch:${batchId}`
+    );
+
+    await EmployeeImportBatch.create({
+      batchId,
+      status: "staged",
+      totalRows: result.totalRows,
+      validRows: result.validRows,
+      invalidRows: result.invalidRows,
+      duplicateRows: result.duplicateRows,
+      encryptedStagedPayload,
+      createdBy: req.user._id,
+    });
+
+    await recordAuditLog({
+      req,
+      actor: req.user,
+      action: "EMPLOYEE_IMPORT_PREVIEW",
+      resourceType: "EmployeeImportBatch",
+      resourceId: batchId,
+      metadata: {
+        totalRows: result.totalRows,
+        validRows: result.validRows,
+        invalidRows: result.invalidRows,
+      },
+    });
+
+    return res.json({
+      status: "success",
+      data: {
+        batchId,
+        totalRows: result.totalRows,
+        validRows: result.validRows,
+        invalidRows: result.invalidRows,
+        duplicateRows: result.duplicateRows,
+        readyToImport: result.readyToImport,
+        errors: result.errors,
+        preview: result.preview,
+      },
+    });
+  } catch (err) {
+    return res.status(400).json({
+      status: "error",
+      message: err.message || "Failed to parse Excel file",
+    });
+  } finally {
+    if (req.file?.buffer) {
+      req.file.buffer.fill(0);
+    }
+  }
+}
+
+export async function confirmEmployeeImport(req, res, next) {
+  try {
+    const { batchId } = req.body || {};
+    if (!batchId) {
+      return res.status(400).json({
+        status: "error",
+        message: "batchId is required",
+      });
+    }
+
+    const batch = await EmployeeImportBatch.findOne({ batchId });
+    if (!batch) {
+      return res.status(404).json({
+        status: "error",
+        message: "Import batch not found or expired",
+      });
+    }
+
+    if (batch.status === "completed") {
+      return res.json({
+        status: "success",
+        data: {
+          batchId,
+          alreadyConfirmed: true,
+          ...batch.summary,
+        },
+      });
+    }
+
+    if (batch.invalidRows > 0) {
+      return res.status(400).json({
+        status: "error",
+        message: "Cannot confirm import while validation errors exist",
+      });
+    }
+
+    batch.status = "processing";
+    await batch.save();
+
+    const stagedRows = await decryptEmployeePayload(
+      req,
+      batch.encryptedStagedPayload,
+      batch.batchId,
+      "EmployeeImportBatch"
+    );
+    let importedCount = 0;
+    let skippedCount = 0;
+    const failures = [];
+
+    for (let i = 0; i < stagedRows.length; i += CONCURRENCY_LIMIT) {
+      const chunk = stagedRows.slice(i, i + CONCURRENCY_LIMIT);
+      await Promise.all(
+        chunk.map(async (item) => {
+          try {
+            const empIdHash = computeLookupHash(item.data.Employee_ID);
+            const emailHash = computeLookupHash(item.data.Work_Email);
+            const deptHash = computeLookupHash(item.data.Department);
+
+            const exists = await Employee.findOne({
+              $or: [{ employeeIdHash: empIdHash }, { workEmailHash: emailHash }],
+            })
+              .select("_id")
+              .lean();
+
+            if (exists) {
+              skippedCount += 1;
+              return;
+            }
+
+            const encryptedData = await encryptCustomerPayload(
+              item.data,
+              `employee:${empIdHash}`
+            );
+
+            await Employee.create({
+              employeeIdHash: empIdHash,
+              workEmailHash: emailHash,
+              departmentHash: deptHash,
+              employmentStatus:
+                item.data.Employment_Status?.toLowerCase() === "archived"
+                  ? "archived"
+                  : "active",
+              encryptedData,
+              createdBy: req.user._id,
+            });
+
+            importedCount += 1;
+          } catch (err) {
+            failures.push({
+              row: item.row,
+              reason: err.message || "Encryption or persistence error",
+            });
+          }
+        })
+      );
+    }
+
+    const summary = {
+      totalProcessed: stagedRows.length,
+      importedCount,
+      failedCount: failures.length,
+      skippedCount,
+      failures,
+    };
+
+    batch.status = failures.length > 0 && importedCount === 0 ? "failed" : "completed";
+    batch.summary = summary;
+    batch.confirmedBy = req.user._id;
+    await batch.save();
+
+    await recordAuditLog({
+      req,
+      actor: req.user,
+      action: "EMPLOYEE_IMPORT_CONFIRM",
+      resourceType: "EmployeeImportBatch",
+      resourceId: batchId,
+      status: batch.status === "failed" ? "failure" : "success",
+      metadata: {
+        importedCount,
+        failedCount: failures.length,
+        skippedCount,
+      },
+    });
+
+    return res.json({
+      status: "success",
+      data: {
+        batchId,
+        ...summary,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function listEmployees(req, res, next) {
+  try {
+    const { page, limit, status, search } = req.employeeListQuery;
+
+    const filter = {};
+    if (status !== "all") {
+      filter.employmentStatus = status;
+    }
+    if (search) {
+      const h = computeLookupHash(search);
+      filter.$or = [
+        { employeeIdHash: h },
+        { workEmailHash: h },
+        { departmentHash: h },
+      ];
+    }
+
+    const [records, total, activeCount, archivedCount] = await Promise.all([
+      Employee.find(filter)
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean(),
+      Employee.countDocuments(filter),
+      Employee.countDocuments({ employmentStatus: "active" }),
+      Employee.countDocuments({ employmentStatus: "archived" }),
+    ]);
+
+    const employees = await Promise.all(
+      records.map(async (rec) => {
+        const data = await decryptEmployeePayload(
+          req,
+          rec.encryptedData,
+          rec._id
+        );
+        return {
+          _id: rec._id,
+          employmentStatus: rec.employmentStatus,
+          createdAt: rec.createdAt,
+          Employee_ID: data.Employee_ID,
+        };
+      })
+    );
+
+    return res.json({
+      status: "success",
+      data: {
+        employees,
+        stats: {
+          totalEmployees: activeCount + archivedCount,
+          activeEmployees: activeCount,
+          archivedEmployees: archivedCount,
+        },
+        pagination: {
+          page,
+          limit,
+          total,
+          pages: Math.ceil(total / limit),
+        },
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getEmployeeById(req, res, next) {
+  try {
+    const rec = await Employee.findById(req.params.id).lean();
+    if (!rec) {
+      return res.status(404).json({
+        status: "error",
+        message: "Employee not found",
+      });
+    }
+
+    const data = await decryptEmployeePayload(req, rec.encryptedData, rec._id);
+
+    await recordAuditLog({
+      req,
+      actor: req.user,
+      action: "EMPLOYEE_VIEW",
+      resourceType: "Employee",
+      resourceId: rec._id,
+    });
+
+    return res.json({
+      status: "success",
+      data: {
+        employee: {
+          _id: rec._id,
+          employmentStatus: rec.employmentStatus,
+          createdAt: rec.createdAt,
+          updatedAt: rec.updatedAt,
+          archivedAt: rec.archivedAt,
+          ...data,
+        },
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updateEmployee(req, res, next) {
+  try {
+    const rec = await Employee.findById(req.params.id);
+    if (!rec) {
+      return res.status(404).json({
+        status: "error",
+        message: "Employee not found",
+      });
+    }
+
+    const existingData = await decryptEmployeePayload(
+      req,
+      rec.encryptedData,
+      rec._id
+    );
+    const updatedData = { ...existingData, ...req.employeeUpdates };
+
+    const encryptedData = await encryptCustomerPayload(
+      updatedData,
+      rec.encryptedData.aadContext
+    );
+
+    rec.encryptedData = encryptedData;
+    if (updatedData.Department) {
+      rec.departmentHash = computeLookupHash(updatedData.Department);
+    }
+    if (updatedData.Work_Email) {
+      rec.workEmailHash = computeLookupHash(updatedData.Work_Email);
+    }
+    rec.updatedBy = req.user._id;
+    await rec.save();
+
+    await recordAuditLog({
+      req,
+      actor: req.user,
+      action: "EMPLOYEE_UPDATE",
+      resourceType: "Employee",
+      resourceId: rec._id,
+    });
+
+    return res.json({
+      status: "success",
+      data: {
+        employee: {
+          _id: rec._id,
+          employmentStatus: rec.employmentStatus,
+          updatedAt: rec.updatedAt,
+        },
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function archiveEmployee(req, res, next) {
+  try {
+    const rec = await Employee.findById(req.params.id);
+    if (!rec) {
+      return res.status(404).json({
+        status: "error",
+        message: "Employee not found",
+      });
+    }
+
+    rec.employmentStatus = "archived";
+    rec.archivedAt = new Date();
+    rec.updatedBy = req.user._id;
+    await rec.save();
+
+    await recordAuditLog({
+      req,
+      actor: req.user,
+      action: "EMPLOYEE_ARCHIVE",
+      resourceType: "Employee",
+      resourceId: rec._id,
+    });
+
+    return res.json({
+      status: "success",
+      message: "Employee archived",
+    });
+  } catch (err) {
+    next(err);
+  }
+}

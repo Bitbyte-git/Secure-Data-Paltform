@@ -1,0 +1,8 @@
+node_modules/
+.env
+.env.local
+logs/
+*.log
+tmp/
+temp/
+*.pdf
