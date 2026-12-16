@@ -2,13 +2,120 @@ import crypto from "node:crypto";
 import { Employee } from "../models/Employee.js";
 import { EmployeeImportBatch } from "../models/EmployeeImportBatch.js";
 import { decryptEmployeePayload } from "../services/employees/employeeDecryptionService.js";
-import { parseAndValidateEmployeeExcel } from "../services/employees/excelParserService.js";
+import {
+  EXPECTED_HEADERS,
+  parseAndValidateEmployeeExcel,
+  validateEmployeeRecord,
+} from "../services/employees/excelParserService.js";
 import { encryptCustomerPayload } from "../services/encryption/envelopeEncryptionService.js";
 import { normalizeWhatsAppPhone } from "../services/whatsapp/phoneNumber.js";
 import { recordAuditLog } from "../utils/auditLogger.js";
 import { computeLookupHash } from "../utils/lookupHash.js";
 
 const CONCURRENCY_LIMIT = 5;
+
+export async function createEmployee(req, res, next) {
+  try {
+    const body = req.body;
+    const allowedFields = new Set(
+      EXPECTED_HEADERS.filter((header) => header !== "Employment_Status")
+    );
+    if (
+      !body ||
+      typeof body !== "object" ||
+      Array.isArray(body) ||
+      Object.keys(body).length === 0 ||
+      Object.keys(body).some((field) => !allowedFields.has(field))
+    ) {
+      return res.status(400).json({
+        status: "error",
+        message: "Invalid employee data",
+      });
+    }
+
+    const data = {};
+    for (const [field, value] of Object.entries(body)) {
+      if (typeof value !== "string") {
+        return res.status(400).json({
+          status: "error",
+          message: "Employee fields must be strings",
+        });
+      }
+      data[field] = value.trim();
+    }
+
+    const errors = validateEmployeeRecord(data);
+    const phone = data.Phone_Number
+      ? normalizeWhatsAppPhone(data.Phone_Number)
+      : null;
+    if (data.Phone_Number && !phone) {
+      errors.push("Phone_Number must be a valid international phone number");
+    }
+    if (errors.length > 0) {
+      return res.status(400).json({
+        status: "error",
+        message: errors.join("; "),
+      });
+    }
+
+    const employeeIdHash = computeLookupHash(data.Employee_ID);
+    const workEmailHash = computeLookupHash(data.Work_Email);
+    const existing = await Employee.findOne({
+      $or: [{ employeeIdHash }, { workEmailHash }],
+    })
+      .select("_id")
+      .lean();
+    if (existing) {
+      return res.status(409).json({
+        status: "error",
+        message: "Employee ID or work email already exists",
+      });
+    }
+
+    data.Employment_Status = "Active";
+    const aadContext = `employee:${employeeIdHash}`;
+    const encryptedData = await encryptCustomerPayload(data, aadContext);
+    const employee = await Employee.create({
+      employeeIdHash,
+      workEmailHash,
+      phoneNumberHash: phone ? computeLookupHash(phone) : null,
+      departmentHash: computeLookupHash(data.Department),
+      employmentStatus: "active",
+      encryptedData,
+      createdBy: req.user._id,
+    });
+
+    await recordAuditLog({
+      req,
+      actor: req.user,
+      action: "EMPLOYEE_CREATE",
+      resourceType: "Employee",
+      resourceId: employee._id,
+      metadata: { employmentStatus: employee.employmentStatus },
+      required: true,
+    });
+
+    return res.status(201).json({
+      status: "success",
+      data: {
+        employee: {
+          _id: employee._id,
+          Employee_ID: data.Employee_ID,
+          employmentStatus: employee.employmentStatus,
+          createdAt: employee.createdAt,
+        },
+      },
+    });
+  } catch (err) {
+    if (err?.code === 11000) {
+      return res.status(409).json({
+        status: "error",
+        message: "Employee ID or work email already exists",
+      });
+    }
+    next(err);
+  }
+}
 
 export async function previewEmployeeImport(req, res, next) {
   try {

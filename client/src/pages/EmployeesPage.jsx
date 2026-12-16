@@ -1,16 +1,33 @@
-import { Search, Upload } from "lucide-react";
+import { Search, Upload, UserPlus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { Card } from "../components/ui/Card";
+import { Input } from "../components/ui/Input";
+import { Modal } from "../components/ui/Modal";
 import { Table } from "../components/ui/Table";
 import { useAuth } from "../context/AuthContext";
 import api from "../services/api";
 
 export function EmployeesPage() {
   const { user } = useAuth();
+  const emptyManualEmployee = {
+    Employee_ID: "",
+    Full_Name: "",
+    Work_Email: "",
+    Phone_Number: "",
+    Department: "",
+    Designation: "",
+    Date_of_Joining: "",
+    Employment_Type: "",
+  };
   const [employees, setEmployees] = useState([]);
+  const [manualEmployee, setManualEmployee] = useState(emptyManualEmployee);
+  const [manualEntryOpen, setManualEntryOpen] = useState(false);
+  const [savingManualEmployee, setSavingManualEmployee] = useState(false);
+  const [manualEntryError, setManualEntryError] = useState("");
+  const [success, setSuccess] = useState("");
   const [stats, setStats] = useState({
     totalEmployees: 0,
     activeEmployees: 0,
@@ -35,6 +52,26 @@ export function EmployeesPage() {
       setError(err.response?.data?.message || "Failed to load employees");
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function handleManualEntrySubmit(e) {
+    e.preventDefault();
+    setSavingManualEmployee(true);
+    setManualEntryError("");
+    setSuccess("");
+    try {
+      await api.post("/employees", manualEmployee);
+      setManualEntryOpen(false);
+      setManualEmployee(emptyManualEmployee);
+      setSuccess("Employee added and encrypted successfully.");
+      await loadEmployees(search);
+    } catch (err) {
+      setManualEntryError(
+        err.response?.data?.message || "Failed to add employee"
+      );
+    } finally {
+      setSavingManualEmployee(false);
     }
   }
 
@@ -92,14 +129,32 @@ export function EmployeesPage() {
           </p>
         </div>
         {user?.role === "admin" && (
-          <Link to="/employees/import">
-            <Button>
-              <Upload className="mr-1.5 h-4 w-4" />
-              Import Employees (.xlsx)
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setManualEntryError("");
+                setManualEntryOpen(true);
+              }}
+            >
+              <UserPlus className="mr-1.5 h-4 w-4" />
+              Add Employee
             </Button>
-          </Link>
+            <Link to="/employees/import">
+              <Button>
+                <Upload className="mr-1.5 h-4 w-4" />
+                Import Employees (.xlsx)
+              </Button>
+            </Link>
+          </div>
         )}
       </div>
+
+      {success && (
+        <div className="rounded-md border border-green-200 bg-green-50 p-3 text-sm text-green-800">
+          {success}
+        </div>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-3">
         <Card>
@@ -159,6 +214,129 @@ export function EmployeesPage() {
           />
         )}
       </Card>
+
+      <Modal
+        open={manualEntryOpen}
+        title="Add Employee"
+        onClose={() => setManualEntryOpen(false)}
+      >
+        <form
+          onSubmit={handleManualEntrySubmit}
+          className="max-h-[70vh] space-y-4 overflow-y-auto pr-1"
+        >
+          {manualEntryError && (
+            <div className="rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-700">
+              {manualEntryError}
+            </div>
+          )}
+          <Input
+            label="Employee ID"
+            value={manualEmployee.Employee_ID}
+            onChange={(e) =>
+              setManualEmployee({
+                ...manualEmployee,
+                Employee_ID: e.target.value,
+              })
+            }
+            required
+          />
+          <Input
+            label="Full Name"
+            value={manualEmployee.Full_Name}
+            onChange={(e) =>
+              setManualEmployee({
+                ...manualEmployee,
+                Full_Name: e.target.value,
+              })
+            }
+            required
+          />
+          <Input
+            label="Work Email"
+            type="email"
+            value={manualEmployee.Work_Email}
+            onChange={(e) =>
+              setManualEmployee({
+                ...manualEmployee,
+                Work_Email: e.target.value,
+              })
+            }
+            required
+          />
+          <Input
+            label="Phone Number (include country code for WhatsApp)"
+            type="tel"
+            value={manualEmployee.Phone_Number}
+            onChange={(e) =>
+              setManualEmployee({
+                ...manualEmployee,
+                Phone_Number: e.target.value,
+              })
+            }
+          />
+          <Input
+            label="Department"
+            value={manualEmployee.Department}
+            onChange={(e) =>
+              setManualEmployee({
+                ...manualEmployee,
+                Department: e.target.value,
+              })
+            }
+            required
+          />
+          <Input
+            label="Designation"
+            value={manualEmployee.Designation}
+            onChange={(e) =>
+              setManualEmployee({
+                ...manualEmployee,
+                Designation: e.target.value,
+              })
+            }
+            required
+          />
+          <Input
+            label="Date of Joining"
+            type="date"
+            value={manualEmployee.Date_of_Joining}
+            onChange={(e) =>
+              setManualEmployee({
+                ...manualEmployee,
+                Date_of_Joining: e.target.value,
+              })
+            }
+            required
+          />
+          <Input
+            label="Employment Type (optional)"
+            value={manualEmployee.Employment_Type}
+            onChange={(e) =>
+              setManualEmployee({
+                ...manualEmployee,
+                Employment_Type: e.target.value,
+              })
+            }
+          />
+          <p className="text-xs text-slate-500">
+            New records are created as active and encrypted at rest. The phone
+            number is needed for WhatsApp PROFILE delivery.
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setManualEntryOpen(false)}
+              disabled={savingManualEmployee}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" disabled={savingManualEmployee}>
+              {savingManualEmployee ? "Encrypting and saving..." : "Add Employee"}
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

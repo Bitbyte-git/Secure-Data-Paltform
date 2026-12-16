@@ -3,6 +3,7 @@ import multer from "multer";
 import {
   archiveEmployee,
   confirmEmployeeImport,
+  createEmployee,
   getEmployeeById,
   listEmployees,
   previewEmployeeImport,
@@ -37,6 +38,17 @@ const router = Router();
 
 router.use(authenticate);
 
+router.post(
+  "/",
+  authorize("admin"),
+  employeeWriteIpRateLimiter,
+  employeeWriteUserRateLimiter,
+  auditSensitiveAction({
+    action: "EMPLOYEE_CREATE_ATTEMPT",
+    resourceType: "Employee",
+  }),
+  createEmployee
+);
 router.post(
   "/import/preview",
   authorize("admin"),

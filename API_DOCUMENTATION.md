@@ -28,6 +28,7 @@ Authenticated access tokens are bound to an active, unrevoked refresh-session re
 
 ## Employee APIs and data access
 - `GET /api/employees` — List employees (`admin` with completed MFA); returns employee ID and non-sensitive metadata only.
+- `POST /api/employees` — Manually create one active employee record (`admin` with completed MFA); validates the profile and international phone number, encrypts the record at rest, and stores keyed lookup hashes.
 - `GET /api/employees/:id` — Decrypt employee details (`admin` with completed MFA and `X-Employee-View-Secret`).
 - `GET /api/employees/:employeeId/public-keys` — List active device public keys (`admin` with completed MFA or the linked employee account).
 - `PUT /api/employees/:id` — Re-encrypt approved employee fields (`admin` with completed MFA and `X-Employee-View-Secret`).

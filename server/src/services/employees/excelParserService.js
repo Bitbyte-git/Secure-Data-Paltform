@@ -38,6 +38,30 @@ export const REQUIRED_HEADERS = [
 export const MAX_IMPORT_ROWS = 500;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+export function validateEmployeeRecord(record) {
+  const errors = [];
+  for (const requiredField of REQUIRED_HEADERS) {
+    if (!record[requiredField]) {
+      errors.push(`${requiredField} is required`);
+    }
+  }
+
+  if (record.Work_Email && !EMAIL_REGEX.test(record.Work_Email)) {
+    errors.push("Work_Email format is invalid");
+  }
+  if (record.Date_of_Joining && !isValidDateString(record.Date_of_Joining)) {
+    errors.push("Date_of_Joining is invalid");
+  }
+  if (record.Date_of_Birth && !isValidDateString(record.Date_of_Birth)) {
+    errors.push("Date_of_Birth is invalid");
+  }
+  if (record.Salary_INR && Number.isNaN(Number(record.Salary_INR))) {
+    errors.push("Salary_INR must be numeric");
+  }
+
+  return errors;
+}
+
 function isXlsxMagicBytes(buffer) {
   return (
     Buffer.isBuffer(buffer) &&
@@ -146,28 +170,7 @@ export async function parseAndValidateEmployeeExcel(buffer) {
       continue;
     }
 
-    const rowErrors = [];
-    for (const reqField of REQUIRED_HEADERS) {
-      if (!record[reqField]) {
-        rowErrors.push(`${reqField} is required`);
-      }
-    }
-
-    if (record.Work_Email && !EMAIL_REGEX.test(record.Work_Email)) {
-      rowErrors.push("Work_Email format is invalid");
-    }
-
-    if (record.Date_of_Joining && !isValidDateString(record.Date_of_Joining)) {
-      rowErrors.push("Date_of_Joining is invalid");
-    }
-
-    if (record.Date_of_Birth && !isValidDateString(record.Date_of_Birth)) {
-      rowErrors.push("Date_of_Birth is invalid");
-    }
-
-    if (record.Salary_INR && Number.isNaN(Number(record.Salary_INR))) {
-      rowErrors.push("Salary_INR must be numeric");
-    }
+    const rowErrors = validateEmployeeRecord(record);
 
     const empIdKey = (record.Employee_ID || "").toLowerCase();
     const emailKey = (record.Work_Email || "").toLowerCase();

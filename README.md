@@ -28,6 +28,8 @@ npm run dev
 
 For a deployed frontend, set `VITE_API_BASE_URL` in the frontend host's build environment to `https://<your-backend>.onrender.com/api`, then rebuild/redeploy. Set the backend's `CLIENT_URL` to the exact deployed frontend origin (for example, `https://<your-frontend>.onrender.com`) so credentialed API requests are allowed. For local Vite development against the Render backend, copy `client/.env.example` to `client/.env` and set `VITE_API_PROXY_TARGET=https://<your-backend>.onrender.com`; restart Vite after changing environment variables. Do not put credentials or tokens in `VITE_` variables because they are exposed in frontend bundles.
 
+The root `vercel.json` builds the Vite frontend from `client` and rewrites SPA routes to `index.html`. Deploy from the repository root on Vercel, set `VITE_API_BASE_URL` to the Render API URL including `/api`, and set the Render backend's `CLIENT_URL` to the Vercel site's exact origin.
+
 ### 3. PDF AES-256 Revision 6 Requirement
 Install `qpdf` on the host OS so `encryptPdfAes256Rev6` can apply genuine PDF 2.0 / AES-256 Revision 6 encryption.
 
