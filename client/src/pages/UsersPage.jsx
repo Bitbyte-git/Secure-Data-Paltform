@@ -38,7 +38,7 @@ export function UsersPage() {
     setErrorMessage("");
     try {
       const res = await api.get("/employees", {
-        params: { status: "active", limit: 100 },
+        params: { status: "active", limit: 50 },
       });
       setEmployees(res.data?.data?.employees || []);
     } catch (err) {
