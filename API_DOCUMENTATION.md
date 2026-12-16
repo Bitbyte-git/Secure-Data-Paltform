@@ -39,6 +39,8 @@ Employee record identifiers are validated before database access. Employee decry
 
 Employee viewer accounts use the existing email/password login and refresh-token session flow. An administrator creates an employee account by posting `{ "name": "...", "email": "...", "password": "...", "role": "employee", "employeeId": "..." }` to `POST /api/users`; the supplied email must match the employee's indexed work email. The initial password must be conveyed out of band. There is no password-reset or invitation delivery service yet.
 
+If an account was created as an operator by mistake, an administrator can convert an active operator account with `PUT /api/users/:userId/convert-to-employee` and body `{ "employeeId": "..." }`. The target must be an active employee whose keyed work-email hash matches the account email; the account's existing password is preserved, active refresh sessions are revoked, and the change is audited. Admin, auditor, inactive, already-linked, or mismatched accounts cannot be converted through this endpoint.
+
 ### Device and public-key management
 - `POST /api/devices/register` — Register the authenticated employee's new device using `{ "deviceId": "...", "publicKeyPem": "-----BEGIN PUBLIC KEY-----\\n...\\n-----END PUBLIC KEY-----" }`. The server validates SPKI PEM and P-256/secp256r1 and returns a server-assigned `keyId` and `keyVersion`.
 - `GET /api/devices` — List devices for administrators.
