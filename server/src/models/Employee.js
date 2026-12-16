@@ -18,6 +18,11 @@ const employeeSchema = new mongoose.Schema(
       unique: true,
       index: true,
     },
+    phoneNumberHash: {
+      type: String,
+      default: null,
+      index: true,
+    },
     departmentHash: {
       type: String,
       required: true,

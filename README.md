@@ -28,3 +28,32 @@ npm run dev
 
 ### 3. PDF AES-256 Revision 6 Requirement
 Install `qpdf` on the host OS so `encryptPdfAes256Rev6` can apply genuine PDF 2.0 / AES-256 Revision 6 encryption.
+
+## MAUI Employee Profile Viewer
+
+The Android MAUI app in `secure-data-viewer` signs in with an employee account, registers this device's public key, and keeps its private key in OS-protected secure storage. Choose the encrypted PROFILE PDF received from WhatsApp to extract and decrypt its package on-device. The app displays a limited employee profile and can open a locally generated PDF; salary and banking identifiers are excluded from that rendered view.
+
+To publish a standalone Android APK, install the .NET 8 SDK and MAUI workload, Android SDK platform 34, Build Tools 34.0.0, platform-tools, NDK 26.3.11579264, and JDK 21. Configure `ANDROID_SDK_ROOT` and `JAVA_HOME`, then run from the repository root:
+
+```powershell
+dotnet publish .\secure-data-viewer\SecureDataProfileViewer.csproj -f net8.0-android -p:PublishProfile=Android-Standalone
+```
+
+At sign-in, enter the HTTPS backend base URL and use an active employee account linked to an employee record. Import the PDF using the device's file picker. iOS builds require a Mac host. The Android target compiles, but on-device behavior, production AWS KMS, and live WhatsApp delivery still need separate testing.
+
+## Secure Document PDF Transport Proof of Concept
+
+The proof of concept embeds a synthetic version 2 employee-profile package in a PDF, uses PdfPig to compare the extracted bytes, and verifies that the .NET 8 decryptor can recover the encrypted profile using the same HPKE/AES-GCM suite as the server. It uses no real employee data. The harness is not a MAUI app, and live WhatsApp delivery has not been tested.
+
+Run these commands in PowerShell from the repository root:
+
+```powershell
+$fixture = Join-Path $env:TEMP ("secure-document-profile-" + [guid]::NewGuid().ToString("N"))
+Push-Location .\server
+node .\scripts\createEmployeeProfilePackageFixture.js $fixture
+Pop-Location
+dotnet run --project .\secure-document-pdf-poc\SecureDocumentPdfPoc.csproj -- "$fixture\employee-profile-carrier.pdf" "$fixture\employee-profile-package.json" "$fixture\recipient-private-key.pkcs8"
+Remove-Item -LiteralPath $fixture -Recurse -Force
+```
+
+The fixture generator creates a temporary P-256 key pair and a synthetic encrypted profile with a placeholder identity, a fictional phone number, the Development Department, and randomized work details. It is not suitable for live WhatsApp routing. The private key is written only to the temporary fixture directory for local decryption testing; delete that directory after use. The harness confirms byte-for-byte package extraction, successful .NET v2 decryption, and local PDF generation without financial fields. Production AWS KMS integration, on-device validation, and Meta's acceptance of the PDF carrier still require separate testing.

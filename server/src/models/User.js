@@ -13,9 +13,13 @@ const userSchema = new mongoose.Schema(
     passwordHash: { type: String, required: true, select: false },
     role: {
       type: String,
-      enum: ["admin", "operator", "auditor"],
+      enum: ["admin", "operator", "auditor", "employee"],
       default: "operator",
       index: true,
+    },
+    employeeId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Employee",
     },
     isActive: { type: Boolean, default: true, index: true },
     failedLoginAttempts: { type: Number, default: 0 },
@@ -49,5 +53,7 @@ const userSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+
+userSchema.index({ employeeId: 1 }, { unique: true, sparse: true });
 
 export const User = mongoose.model("User", userSchema);

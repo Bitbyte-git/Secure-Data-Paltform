@@ -1,11 +1,16 @@
+import crypto from "node:crypto";
 import { ApplicationSettings } from "../models/ApplicationSettings.js";
 import { env } from "../config/env.js";
 import { Customer } from "../models/Customer.js";
 import { Document } from "../models/Document.js";
 import { Employee } from "../models/Employee.js";
+import { EmployeeDevice } from "../models/EmployeeDevice.js";
 import { EncryptedCustomerData } from "../models/EncryptedCustomerData.js";
 import { WhatsAppDelivery } from "../models/WhatsAppDelivery.js";
+import { WhatsAppProfileRequest } from "../models/WhatsAppProfileRequest.js";
 import { decryptAuthorizedPayload } from "../services/encryption/authorizedDecryptionService.js";
+import { createEmployeeProfilePdfCarrier } from "../services/employees/employeeProfileCarrierService.js";
+import { createEmployeeProfilePackageV2 } from "../services/employees/employeeProfilePackageService.js";
 import { decryptEmployeePayload } from "../services/employees/employeeDecryptionService.js";
 import {
   encryptPdfAes256Rev6,
@@ -16,9 +21,11 @@ import {
 } from "../services/pdf/pdfService.js";
 import {
   sendDocumentMessage,
+  sendTextMessage,
   uploadMediaBuffer,
   verifyWebhookSignature,
 } from "../services/whatsapp/whatsappService.js";
+import { normalizeWhatsAppPhone } from "../services/whatsapp/phoneNumber.js";
 import { recordAuditLog } from "../utils/auditLogger.js";
 import { computeLookupHash } from "../utils/lookupHash.js";
 
@@ -253,36 +260,50 @@ export async function listDeliveries(req, res, next) {
   }
 }
 
-function normalizeWhatsAppPhone(value) {
-  if (typeof value !== "string") return null;
-  const normalized = value.trim().replace(/[\s()-]/gu, "");
-  const digits = normalized.startsWith("+") ? normalized.slice(1) : normalized;
-  return /^[1-9]\d{7,14}$/u.test(digits) ? digits : null;
-}
-
 export function verifyWebhook(req, res) {
   const mode = req.query["hub.mode"];
   const token = req.query["hub.verify_token"];
   const challenge = req.query["hub.challenge"];
 
-  if (mode === "subscribe" && token === env.whatsapp.webhookVerifyToken) {
+  if (
+    env.whatsapp.webhookVerifyToken &&
+    mode === "subscribe" &&
+    token === env.whatsapp.webhookVerifyToken
+  ) {
     return res.status(200).send(challenge);
   }
 
+  if (!env.whatsapp.webhookVerifyToken) {
+    return res.status(503).json({
+      status: "error",
+      message: "WhatsApp webhook verification is not configured",
+    });
+  }
   return res.sendStatus(403);
 }
 
 export async function handleWebhook(req, res, next) {
   try {
-    if (env.whatsapp.appSecret) {
-      const signature = req.get("x-hub-signature-256");
-      const rawBody = JSON.stringify(req.body);
-      if (!verifyWebhookSignature(rawBody, signature, env.whatsapp.appSecret)) {
-        return res.status(401).json({
-          status: "error",
-          message: "Invalid webhook signature",
-        });
-      }
+    if (!env.whatsapp.appSecret) {
+      return res.status(503).json({
+        status: "error",
+        message: "WhatsApp webhook signature verification is not configured",
+      });
+    }
+
+    const signature = req.get("x-hub-signature-256");
+    if (
+      !Buffer.isBuffer(req.rawBody) ||
+      !verifyWebhookSignature(
+        req.rawBody,
+        signature,
+        env.whatsapp.appSecret
+      )
+    ) {
+      return res.status(401).json({
+        status: "error",
+        message: "Invalid webhook signature",
+      });
     }
 
     const entries = req.body?.entry || [];
@@ -306,10 +327,194 @@ export async function handleWebhook(req, res, next) {
             );
           }
         }
+
+        for (const message of change.value?.messages || []) {
+          if (
+            message.type === "text" &&
+            typeof message.text?.body === "string" &&
+            message.text.body.trim().toUpperCase() === "PROFILE"
+          ) {
+            await processProfileRequest(message, req);
+          }
+        }
       }
     }
     return res.sendStatus(200);
   } catch (err) {
     next(err);
+  }
+}
+
+async function processProfileRequest(message, req) {
+  const senderPhone = normalizeWhatsAppPhone(message.from);
+  if (!senderPhone || typeof message.id !== "string" || !message.id) {
+    return;
+  }
+
+  let profileRequest;
+  try {
+    profileRequest = await WhatsAppProfileRequest.create({
+      messageId: message.id,
+      senderPhoneHash: computeLookupHash(senderPhone),
+      senderPhoneLast4: senderPhone.slice(-4),
+      status: "processing",
+    });
+  } catch (err) {
+    if (err?.code === 11000) return;
+    throw err;
+  }
+
+  let delivery = null;
+  try {
+    const employees = await Employee.find({
+      phoneNumberHash: computeLookupHash(senderPhone),
+      employmentStatus: "active",
+    })
+      .select("_id encryptedData employeeIdHash employmentStatus")
+      .limit(2)
+      .lean();
+
+    if (employees.length !== 1) {
+      await rejectProfileRequest(
+        profileRequest,
+        senderPhone,
+        employees.length > 1
+          ? "Multiple active employee records match this number. Contact your administrator."
+          : "We could not verify an active employee account. Contact your administrator.",
+        employees.length > 1 ? "ambiguous_employee" : "employee_not_found"
+      );
+      return;
+    }
+
+    const employee = employees[0];
+    const devices = await EmployeeDevice.find({
+      employeeId: employee._id,
+      status: "active",
+    }).lean();
+    const activeKeys = devices.flatMap((device) =>
+      device.keyVersions
+        .filter((key) => key.status === "active")
+        .map((key) => ({ device, key }))
+    );
+
+    if (activeKeys.length !== 1) {
+      await rejectProfileRequest(
+        profileRequest,
+        senderPhone,
+        activeKeys.length > 1
+          ? "Multiple active devices are registered. Contact your administrator."
+          : "No active device is registered. Contact your administrator.",
+        activeKeys.length > 1 ? "ambiguous_device" : "device_not_found",
+        employee._id
+      );
+      return;
+    }
+
+    const { device, key } = activeKeys[0];
+    await profileRequest.updateOne({
+      $set: { employeeId: employee._id, deviceId: device.deviceId },
+    });
+    const documentId = crypto.randomUUID();
+    const securePackage = await createEmployeeProfilePackageV2({
+      employee,
+      recipient: {
+        employeeId: employee._id,
+        deviceId: device.deviceId,
+        keyId: key.keyId,
+        keyVersion: key.keyVersion,
+        publicKeyPem: key.publicKeyPem,
+      },
+      documentId,
+      fileName: "employee-profile.pdf",
+    });
+    const carrier = await createEmployeeProfilePdfCarrier(securePackage);
+    const fileName = "employee-profile.pdf";
+    const { mediaId } = await uploadMediaBuffer(carrier, fileName);
+
+    delivery = await WhatsAppDelivery.create({
+      profileRequestId: profileRequest._id,
+      deliveryType: "employee_profile",
+      employeeId: employee._id,
+      recipientPhoneHash: profileRequest.senderPhoneHash,
+      recipientPhoneLast4: profileRequest.senderPhoneLast4,
+      mediaId,
+      status: "queued",
+    });
+
+    const sent = await sendDocumentMessage({
+      recipientPhone: senderPhone,
+      mediaId,
+      fileName,
+      caption:
+        "Your encrypted employee profile package is attached. Open it with the Secure Data Platform Viewer.",
+    });
+    delivery.messageId = sent.messageId;
+    delivery.status = sent.status;
+    await delivery.save();
+    await profileRequest.updateOne({
+      $set: {
+        status: "sent",
+        employeeId: employee._id,
+        deviceId: device.deviceId,
+        deliveryId: delivery._id,
+      },
+    });
+
+    await recordAuditLog({
+      req,
+      action: "WHATSAPP_PROFILE_PACKAGE_SENT",
+      resourceType: "WhatsAppProfileRequest",
+      resourceId: profileRequest._id,
+      metadata: {
+        employeeId: employee._id.toString(),
+        deviceId: device.deviceId,
+        deliveryId: delivery._id.toString(),
+      },
+    });
+  } catch (err) {
+    if (delivery) {
+      delivery.status = "failed";
+      delivery.errorMessage = "Secure profile delivery failed";
+      await delivery.save();
+    }
+    await profileRequest.updateOne({
+      $set: { status: "failed", failureCode: "delivery_failed" },
+    });
+    console.error("WhatsApp PROFILE delivery failed", {
+      errorName: err?.name || "Error",
+      errorCode: err?.code || null,
+    });
+    await sendProfileReply(
+      senderPhone,
+      "We could not securely prepare your profile package. Try again later or contact your administrator."
+    );
+  }
+}
+
+async function rejectProfileRequest(
+  profileRequest,
+  senderPhone,
+  message,
+  failureCode,
+  employeeId = null
+) {
+  await profileRequest.updateOne({
+    $set: {
+      status: "rejected",
+      failureCode,
+      ...(employeeId ? { employeeId } : {}),
+    },
+  });
+  await sendProfileReply(senderPhone, message);
+}
+
+async function sendProfileReply(recipientPhone, text) {
+  try {
+    await sendTextMessage({ recipientPhone, text });
+  } catch (err) {
+    console.error("WhatsApp PROFILE reply failed", {
+      errorName: err?.name || "Error",
+      errorCode: err?.code || null,
+    });
   }
 }

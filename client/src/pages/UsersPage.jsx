@@ -9,9 +9,17 @@ import api from "../services/api";
 
 export function UsersPage() {
   const [users, setUsers] = useState([]);
+  const [employees, setEmployees] = useState([]);
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({ name: "", email: "", password: "" });
+  const [form, setForm] = useState({
+    name: "",
+    email: "",
+    password: "",
+    role: "operator",
+    employeeId: "",
+  });
   const [error, setError] = useState("");
+  const [loadingEmployees, setLoadingEmployees] = useState(false);
 
   async function load() {
     const res = await api.get("/users");
@@ -22,13 +30,50 @@ export function UsersPage() {
     load().catch(() => {});
   }, []);
 
+  async function loadActiveEmployees() {
+    setLoadingEmployees(true);
+    setError("");
+    try {
+      const res = await api.get("/employees", {
+        params: { status: "active", limit: 100 },
+      });
+      setEmployees(res.data?.data?.employees || []);
+    } catch (err) {
+      setError(
+        err.response?.data?.message || "Failed to load active employees"
+      );
+    } finally {
+      setLoadingEmployees(false);
+    }
+  }
+
+  function handleRoleChange(e) {
+    const role = e.target.value;
+    setForm({ ...form, role, employeeId: "" });
+    if (role === "employee") {
+      loadActiveEmployees();
+    }
+  }
+
   async function handleCreate(e) {
     e.preventDefault();
     setError("");
     try {
-      await api.post("/users", form);
+      await api.post("/users", {
+        name: form.name,
+        email: form.email,
+        password: form.password,
+        role: form.role,
+        ...(form.role === "employee" ? { employeeId: form.employeeId } : {}),
+      });
       setOpen(false);
-      setForm({ name: "", email: "", password: "" });
+      setForm({
+        name: "",
+        email: "",
+        password: "",
+        role: "operator",
+        employeeId: "",
+      });
       await load();
     } catch (err) {
       setError(err.response?.data?.message || "Failed to create user");
@@ -41,7 +86,7 @@ export function UsersPage() {
         <div>
           <h1 className="text-xl font-bold text-slate-900">User Management</h1>
           <p className="text-sm text-slate-500">
-            Manage authorized platform operators and administrators. New accounts are created as operators.
+            Manage platform operators and provision employee viewer accounts.
           </p>
         </div>
         <Button onClick={() => setOpen(true)}>Add User</Button>
@@ -95,6 +140,46 @@ export function UsersPage() {
             onChange={(e) => setForm({ ...form, password: e.target.value })}
             required
           />
+          <label className="block text-sm font-medium text-slate-700">
+            Account type
+            <select
+              value={form.role}
+              onChange={handleRoleChange}
+              className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
+            >
+              <option value="operator">Operator</option>
+              <option value="employee">Employee viewer</option>
+            </select>
+          </label>
+          {form.role === "employee" && (
+            <>
+              <label className="block text-sm font-medium text-slate-700">
+                Employee record
+                <select
+                  value={form.employeeId}
+                  onChange={(e) =>
+                    setForm({ ...form, employeeId: e.target.value })
+                  }
+                  required
+                  disabled={loadingEmployees}
+                  className="mt-1 block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
+                >
+                  <option value="">
+                    {loadingEmployees ? "Loading employees..." : "Select employee"}
+                  </option>
+                  {employees.map((employee) => (
+                    <option key={employee._id} value={employee._id}>
+                      {employee.Employee_ID}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <p className="text-xs text-slate-500">
+                Use the employee&apos;s work email above. The initial password
+                must be conveyed securely out of band.
+              </p>
+            </>
+          )}
           <div className="flex justify-end gap-2">
             <Button type="button" variant="secondary" onClick={() => setOpen(false)}>
               Cancel

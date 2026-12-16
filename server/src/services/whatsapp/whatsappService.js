@@ -22,6 +22,48 @@ export function verifyWebhookSignature(rawBody, signatureHeader, appSecret = env
   return crypto.timingSafeEqual(sigBuf, expBuf);
 }
 
+export async function sendTextMessage({
+  recipientPhone,
+  text,
+  mockMode = env.whatsapp.mockMode,
+}) {
+  if (mockMode) {
+    return {
+      messageId: `wamid.mock.${Date.now()}`,
+      status: "sent",
+      mock: true,
+    };
+  }
+
+  if (!env.whatsapp.phoneNumberId || !env.whatsapp.accessToken) {
+    throw new Error("WhatsApp Cloud API credentials are not configured");
+  }
+
+  const url = `https://graph.facebook.com/${env.whatsapp.apiVersion}/${env.whatsapp.phoneNumberId}/messages`;
+  const response = await axios.post(
+    url,
+    {
+      messaging_product: "whatsapp",
+      to: recipientPhone,
+      type: "text",
+      text: { body: text },
+    },
+    {
+      headers: {
+        Authorization: `Bearer ${env.whatsapp.accessToken}`,
+        "Content-Type": "application/json",
+      },
+      timeout: 15000,
+    }
+  );
+
+  return {
+    messageId: response.data?.messages?.[0]?.id || null,
+    status: "sent",
+    mock: false,
+  };
+}
+
 export async function uploadMediaBuffer(pdfBuffer, fileName, mockMode = env.whatsapp.mockMode) {
   if (mockMode) {
     return {

@@ -4,6 +4,7 @@ import { isMfaChallengeActive } from "../services/mfaChallengeService.js";
 import { recordAuditLog } from "../utils/auditLogger.js";
 import { verifyMfaChallenge } from "../utils/mfaChallenge.js";
 import { verifyAccessToken } from "../utils/jwt.js";
+import { isEmployeeAccountActive } from "../services/employees/employeeAccountAccessService.js";
 
 async function logAuthorizationFailure(req, reason, actor = null) {
   await recordAuditLog({
@@ -55,7 +56,11 @@ export async function authenticate(req, res, next) {
 
   try {
     const user = await User.findById(decoded.sub).lean();
-    if (!user || !user.isActive) {
+    if (
+      !user ||
+      !user.isActive ||
+      !(await isEmployeeAccountActive(user))
+    ) {
       await logAuthorizationFailure(req, "inactive_or_missing_user", user);
       return res.status(401).json({
         status: "error",

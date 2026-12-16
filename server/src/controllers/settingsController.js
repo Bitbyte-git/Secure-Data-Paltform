@@ -1,6 +1,8 @@
 import { ApplicationSettings } from "../models/ApplicationSettings.js";
+import { Employee } from "../models/Employee.js";
 import { User } from "../models/User.js";
 import { recordAuditLog } from "../utils/auditLogger.js";
+import { computeLookupHash } from "../utils/lookupHash.js";
 import { hashPassword } from "../utils/password.js";
 
 export async function getSettings(req, res, next) {
@@ -57,7 +59,13 @@ export async function listUsers(req, res, next) {
 export async function createUser(req, res, next) {
   try {
     const body = req.body;
-    const allowedFields = new Set(["name", "email", "password"]);
+    const allowedFields = new Set([
+      "name",
+      "email",
+      "password",
+      "role",
+      "employeeId",
+    ]);
     if (
       !body ||
       typeof body !== "object" ||
@@ -70,11 +78,12 @@ export async function createUser(req, res, next) {
       });
     }
 
-    const { name, email, password } = body;
+    const { name, email, password, role = "operator", employeeId } = body;
     if (
       typeof name !== "string" ||
       typeof email !== "string" ||
       typeof password !== "string" ||
+      !["operator", "employee"].includes(role) ||
       !name.trim() ||
       !email.trim() ||
       password.length < 8
@@ -85,12 +94,45 @@ export async function createUser(req, res, next) {
       });
     }
 
+    let linkedEmployee = null;
+    if (role === "employee") {
+      if (
+        typeof employeeId !== "string" ||
+        !/^[\da-f]{24}$/iu.test(employeeId)
+      ) {
+        return res.status(400).json({
+          status: "error",
+          message: "An employee record is required for employee accounts",
+        });
+      }
+
+      linkedEmployee = await Employee.findOne({
+        _id: employeeId,
+        employmentStatus: "active",
+        workEmailHash: computeLookupHash(email),
+      })
+        .select("_id")
+        .lean();
+      if (!linkedEmployee) {
+        return res.status(400).json({
+          status: "error",
+          message: "Employee record and work email do not match",
+        });
+      }
+    } else if (employeeId !== undefined) {
+      return res.status(400).json({
+        status: "error",
+        message: "employeeId is only valid for employee accounts",
+      });
+    }
+
     const passwordHash = await hashPassword(password);
     const user = await User.create({
       name: name.trim(),
       email: email.trim().toLowerCase(),
       passwordHash,
-      role: "operator",
+      role,
+      ...(linkedEmployee && { employeeId: linkedEmployee._id }),
     });
 
     await recordAuditLog({
@@ -110,11 +152,18 @@ export async function createUser(req, res, next) {
           name: user.name,
           email: user.email,
           role: user.role,
+          ...(user.employeeId && { employeeId: user.employeeId }),
           isActive: user.isActive,
         },
       },
     });
   } catch (err) {
+    if (err?.code === 11000) {
+      return res.status(409).json({
+        status: "error",
+        message: "An account already exists for this email or employee",
+      });
+    }
     next(err);
   }
 }

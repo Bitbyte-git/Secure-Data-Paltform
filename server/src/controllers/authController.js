@@ -19,6 +19,7 @@ import {
 import { issueMfaChallenge } from "../services/mfaChallengeService.js";
 import { verifyPassword } from "../utils/password.js";
 import { loginSchema } from "../validators/authValidator.js";
+import { isEmployeeAccountActive } from "../services/employees/employeeAccountAccessService.js";
 
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCK_TIME_MS = 15 * 60 * 1000;
@@ -39,7 +40,11 @@ export async function login(req, res, next) {
       "+passwordHash"
     );
 
-    if (!user || !user.isActive) {
+    if (
+      !user ||
+      !user.isActive ||
+      !(await isEmployeeAccountActive(user))
+    ) {
       await recordAuditLog({
         req,
         action: "AUTH_LOGIN_FAILED",
@@ -177,7 +182,11 @@ export async function refresh(req, res, next) {
     }
 
     const user = await User.findById(decoded.sub);
-    if (!user || !user.isActive) {
+    if (
+      !user ||
+      !user.isActive ||
+      !(await isEmployeeAccountActive(user))
+    ) {
       return res.status(401).json({
         status: "error",
         message: "User inactive",
@@ -273,6 +282,7 @@ export async function me(req, res) {
         name: req.user.name,
         email: req.user.email,
         role: req.user.role,
+        ...(req.user.employeeId && { employeeId: req.user.employeeId }),
         lastLoginAt: req.user.lastLoginAt,
       },
     },

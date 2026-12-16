@@ -9,6 +9,8 @@ node_modules/
 # Build outputs
 dist/
 build/
+**/bin/
+**/obj/
 
 # Logs
 logs/

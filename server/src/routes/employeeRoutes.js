@@ -8,6 +8,7 @@ import {
   previewEmployeeImport,
   updateEmployee,
 } from "../controllers/employeeController.js";
+import { listEmployeePublicKeys } from "../controllers/deviceController.js";
 import { authenticate, authorize } from "../middleware/auth.js";
 import { auditSensitiveAction } from "../middleware/auditSensitiveAction.js";
 import { requireEmployeeDataViewSecret } from "../middleware/employeeDataAccess.js";
@@ -60,6 +61,19 @@ router.post(
   confirmEmployeeImport
 );
 
+router.get(
+  "/:employeeId/public-keys",
+  authorize("admin", "employee"),
+  validateObjectIdParam("employeeId"),
+  employeeReadIpRateLimiter,
+  employeeReadUserRateLimiter,
+  auditSensitiveAction({
+    action: "EMPLOYEE_PUBLIC_KEYS_READ",
+    resourceType: "Employee",
+    getResourceId: (req) => req.params.employeeId,
+  }),
+  listEmployeePublicKeys
+);
 router.get(
   "/",
   authorize("admin"),

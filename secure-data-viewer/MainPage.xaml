@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="SecureDataProfileViewer.MainPage"
+             Title="Secure Profile Viewer">
+    <ScrollView>
+        <VerticalStackLayout Padding="24" Spacing="14">
+            <Label Text="Secure Employee Profile"
+                   FontSize="24"
+                   FontAttributes="Bold" />
+            <Label Text="Sign in with your employee account. The profile package is decrypted and rendered only on this device."
+                   FontSize="14" />
+            <Entry x:Name="ApiBaseUrlEntry"
+                   Placeholder="Backend URL (HTTPS)"
+                   Keyboard="Url"
+                   ClearButtonVisibility="WhileEditing" />
+            <Entry x:Name="EmailEntry"
+                   Placeholder="Work email"
+                   Keyboard="Email"
+                   TextTransform="Lowercase" />
+            <Entry x:Name="PasswordEntry"
+                   Placeholder="Password"
+                   IsPassword="True" />
+            <Button x:Name="SignInButton"
+                    Text="Sign in and register this device"
+                    Clicked="OnSignInClicked" />
+            <Label x:Name="StatusLabel"
+                   Text="Sign in to set up this device."
+                   LineBreakMode="WordWrap" />
+            <Button x:Name="OpenPackageButton"
+                    Text="Open encrypted WhatsApp PDF"
+                    IsEnabled="False"
+                    Clicked="OnOpenPackageClicked" />
+            <VerticalStackLayout x:Name="ProfileFields"
+                                 IsVisible="False"
+                                 Spacing="6">
+                <Label Text="Decrypted profile"
+                       FontSize="18"
+                       FontAttributes="Bold" />
+            </VerticalStackLayout>
+            <Button x:Name="OpenPdfButton"
+                    Text="Open locally generated PDF"
+                    IsVisible="False"
+                    Clicked="OnOpenPdfClicked" />
+            <Button x:Name="SignOutButton"
+                    Text="Sign out and clear the current profile"
+                    IsVisible="False"
+                    Clicked="OnSignOutClicked" />
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>

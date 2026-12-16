@@ -60,6 +60,7 @@ export async function issueAuthenticatedSession(req, res, user) {
       name: user.name,
       email: user.email,
       role: user.role,
+      ...(user.employeeId && { employeeId: user.employeeId }),
     },
   };
 }

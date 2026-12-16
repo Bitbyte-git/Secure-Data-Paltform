@@ -5,7 +5,7 @@ const whatsAppDeliverySchema = new mongoose.Schema(
     documentId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Document",
-      required: true,
+      default: null,
       index: true,
     },
     customerId: {
@@ -18,6 +18,18 @@ const whatsAppDeliverySchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: "Employee",
       default: null,
+      index: true,
+    },
+    profileRequestId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "WhatsAppProfileRequest",
+      default: null,
+      index: true,
+    },
+    deliveryType: {
+      type: String,
+      enum: ["document", "employee_profile"],
+      default: "document",
       index: true,
     },
     recipientPhone: { type: String, default: null },
@@ -36,7 +48,7 @@ const whatsAppDeliverySchema = new mongoose.Schema(
     sentBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
-      required: true,
+      default: null,
     },
     webhookEvents: [
       {

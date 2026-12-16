@@ -4,6 +4,7 @@ import { EmployeeImportBatch } from "../models/EmployeeImportBatch.js";
 import { decryptEmployeePayload } from "../services/employees/employeeDecryptionService.js";
 import { parseAndValidateEmployeeExcel } from "../services/employees/excelParserService.js";
 import { encryptCustomerPayload } from "../services/encryption/envelopeEncryptionService.js";
+import { normalizeWhatsAppPhone } from "../services/whatsapp/phoneNumber.js";
 import { recordAuditLog } from "../utils/auditLogger.js";
 import { computeLookupHash } from "../utils/lookupHash.js";
 
@@ -148,6 +149,7 @@ export async function confirmEmployeeImport(req, res, next) {
             const empIdHash = computeLookupHash(item.data.Employee_ID);
             const emailHash = computeLookupHash(item.data.Work_Email);
             const deptHash = computeLookupHash(item.data.Department);
+            const phone = normalizeWhatsAppPhone(item.data.Phone_Number);
 
             const exists = await Employee.findOne({
               $or: [{ employeeIdHash: empIdHash }, { workEmailHash: emailHash }],
@@ -168,6 +170,7 @@ export async function confirmEmployeeImport(req, res, next) {
             await Employee.create({
               employeeIdHash: empIdHash,
               workEmailHash: emailHash,
+              phoneNumberHash: phone ? computeLookupHash(phone) : null,
               departmentHash: deptHash,
               employmentStatus:
                 item.data.Employment_Status?.toLowerCase() === "archived"
@@ -360,6 +363,8 @@ export async function updateEmployee(req, res, next) {
     if (updatedData.Work_Email) {
       rec.workEmailHash = computeLookupHash(updatedData.Work_Email);
     }
+    const phone = normalizeWhatsAppPhone(updatedData.Phone_Number);
+    rec.phoneNumberHash = phone ? computeLookupHash(phone) : null;
     rec.updatedBy = req.user._id;
     await rec.save();
 
