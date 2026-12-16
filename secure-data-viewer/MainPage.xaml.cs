@@ -79,6 +79,7 @@ public partial class MainPage : ContentPage
 
             PasswordEntry.Text = string.Empty;
             await EnsureDeviceRegisteredAsync();
+            DownloadPackageButton.IsEnabled = true;
             OpenPackageButton.IsEnabled = true;
             SignOutButton.IsVisible = true;
             StatusLabel.Text = "Signed in. This device is registered and ready to open a PROFILE package.";
@@ -110,61 +111,7 @@ public partial class MainPage : ContentPage
             }
 
             await using var input = await selected.OpenReadAsync();
-            var pdfBytes = await ReadLimitedAsync(input);
-            using var pdfStream = new MemoryStream(pdfBytes, writable: false);
-            using var pdf = PdfDocument.Open(pdfStream);
-            if (!pdf.Advanced.TryGetEmbeddedFiles(
-                    out IReadOnlyList<EmbeddedFile>? embeddedFiles) ||
-                embeddedFiles is null ||
-                embeddedFiles.Count != 1 ||
-                !string.Equals(
-                    embeddedFiles[0].Name,
-                    PackageFileName,
-                    StringComparison.Ordinal))
-            {
-                throw new InvalidDataException(
-                    "The selected PDF does not contain exactly one secure profile package.");
-            }
-
-            var packageBytes = embeddedFiles[0].Bytes.ToArray();
-            if (packageBytes.Length > MaximumPdfBytes)
-            {
-                throw new InvalidDataException("The embedded profile package is too large.");
-            }
-
-            using var package = JsonDocument.Parse(packageBytes);
-            var privateKeyBase64 = await SecureStorage.Default.GetAsync(
-                PrivateKeyStorageName);
-            if (string.IsNullOrWhiteSpace(privateKeyBase64) ||
-                string.IsNullOrWhiteSpace(_employeeId) ||
-                string.IsNullOrWhiteSpace(_deviceId) ||
-                string.IsNullOrWhiteSpace(_keyId))
-            {
-                throw new InvalidOperationException("Sign in again to restore the registered device key.");
-            }
-
-            var privateKey = Convert.FromBase64String(privateKeyBase64);
-            try
-            {
-                using var profile = EmployeeProfilePackageV2.Decrypt(
-                    package.RootElement,
-                    privateKey,
-                    _employeeId,
-                    _deviceId,
-                    _keyId,
-                    _keyVersion);
-                RenderProfile(profile.RootElement);
-                _generatedPdfPath = await LocalProfilePdfGenerator.CreateAsync(
-                    profile.RootElement,
-                    FileSystem.CacheDirectory);
-            }
-            finally
-            {
-                CryptographicOperations.ZeroMemory(privateKey);
-            }
-
-            OpenPdfButton.IsVisible = true;
-            StatusLabel.Text = "Profile decrypted and rendered locally. The generated PDF is in the app's temporary cache.";
+            await OpenProfilePackageAsync(input, "the selected WhatsApp PDF");
         }
         catch (Exception exception)
         {
@@ -174,6 +121,106 @@ public partial class MainPage : ContentPage
         {
             SetBusy(false);
         }
+    }
+
+    private async void OnDownloadPackageClicked(object sender, EventArgs e)
+    {
+        SetBusy(true);
+        try
+        {
+            if (string.IsNullOrWhiteSpace(_accessToken) ||
+                string.IsNullOrWhiteSpace(_deviceId))
+            {
+                throw new InvalidOperationException("Sign in again to download your profile.");
+            }
+
+            using var request = new HttpRequestMessage(
+                HttpMethod.Post,
+                "api/employees/profile-package")
+            {
+                Content = JsonContent.Create(new { deviceId = _deviceId }),
+            };
+            request.Headers.Authorization = new AuthenticationHeaderValue(
+                "Bearer",
+                _accessToken);
+            using var response = await _httpClient.SendAsync(request);
+            if (!response.IsSuccessStatusCode)
+            {
+                using var errorBody = await JsonDocument.ParseAsync(
+                    await response.Content.ReadAsStreamAsync());
+                throw new InvalidOperationException(ReadApiError(errorBody.RootElement));
+            }
+
+            await using var input = await response.Content.ReadAsStreamAsync();
+            await OpenProfilePackageAsync(input, "the secure server download");
+        }
+        catch (Exception exception)
+        {
+            StatusLabel.Text = exception.Message;
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    private async Task OpenProfilePackageAsync(Stream input, string source)
+    {
+        var pdfBytes = await ReadLimitedAsync(input);
+        using var pdfStream = new MemoryStream(pdfBytes, writable: false);
+        using var pdf = PdfDocument.Open(pdfStream);
+        if (!pdf.Advanced.TryGetEmbeddedFiles(
+                out IReadOnlyList<EmbeddedFile>? embeddedFiles) ||
+            embeddedFiles is null ||
+            embeddedFiles.Count != 1 ||
+            !string.Equals(
+                embeddedFiles[0].Name,
+                PackageFileName,
+                StringComparison.Ordinal))
+        {
+            throw new InvalidDataException(
+                "The selected PDF does not contain exactly one secure profile package.");
+        }
+
+        var packageBytes = embeddedFiles[0].Bytes.ToArray();
+        if (packageBytes.Length > MaximumPdfBytes)
+        {
+            throw new InvalidDataException("The embedded profile package is too large.");
+        }
+
+        using var package = JsonDocument.Parse(packageBytes);
+        var privateKeyBase64 = await SecureStorage.Default.GetAsync(
+            PrivateKeyStorageName);
+        if (string.IsNullOrWhiteSpace(privateKeyBase64) ||
+            string.IsNullOrWhiteSpace(_employeeId) ||
+            string.IsNullOrWhiteSpace(_deviceId) ||
+            string.IsNullOrWhiteSpace(_keyId))
+        {
+            throw new InvalidOperationException("Sign in again to restore the registered device key.");
+        }
+
+        var privateKey = Convert.FromBase64String(privateKeyBase64);
+        try
+        {
+            using var profile = EmployeeProfilePackageV2.Decrypt(
+                package.RootElement,
+                privateKey,
+                _employeeId,
+                _deviceId,
+                _keyId,
+                _keyVersion);
+            RenderProfile(profile.RootElement);
+            _generatedPdfPath = await LocalProfilePdfGenerator.CreateAsync(
+                profile.RootElement,
+                FileSystem.CacheDirectory);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(privateKey);
+        }
+
+        OpenPdfButton.IsVisible = true;
+        StatusLabel.Text = $"Profile decrypted and rendered locally from {source}. The generated PDF is in the app's temporary cache.";
     }
 
     private async void OnOpenPdfClicked(object sender, EventArgs e)
@@ -370,6 +417,7 @@ public partial class MainPage : ContentPage
         _deviceId = null;
         _keyId = null;
         _keyVersion = 0;
+        DownloadPackageButton.IsEnabled = false;
         OpenPackageButton.IsEnabled = false;
         SignOutButton.IsVisible = false;
     }
@@ -391,6 +439,7 @@ public partial class MainPage : ContentPage
     private void SetBusy(bool busy)
     {
         SignInButton.IsEnabled = !busy;
+        DownloadPackageButton.IsEnabled = !busy && !string.IsNullOrWhiteSpace(_accessToken);
         OpenPackageButton.IsEnabled = !busy && !string.IsNullOrWhiteSpace(_accessToken);
     }
 

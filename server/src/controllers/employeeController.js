@@ -1,7 +1,9 @@
 import crypto from "node:crypto";
 import { Employee } from "../models/Employee.js";
+import { EmployeeDevice } from "../models/EmployeeDevice.js";
 import { EmployeeImportBatch } from "../models/EmployeeImportBatch.js";
 import { decryptEmployeePayload } from "../services/employees/employeeDecryptionService.js";
+import { createEmployeeProfilePackageCarrier } from "../services/employees/employeeProfilePackageDeliveryService.js";
 import {
   EXPECTED_HEADERS,
   parseAndValidateEmployeeExcel,
@@ -13,6 +15,149 @@ import { recordAuditLog } from "../utils/auditLogger.js";
 import { computeLookupHash } from "../utils/lookupHash.js";
 
 const CONCURRENCY_LIMIT = 5;
+const PROFILE_DEVICE_ID_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/u;
+
+async function findProfilePackageRecipient(employee, requestedDeviceId = null) {
+  const devices = await EmployeeDevice.find({
+    employeeId: employee._id,
+    status: "active",
+  }).lean();
+  const activeKeys = devices.flatMap((device) =>
+    device.keyVersions
+      .filter((key) => key.status === "active")
+      .map((key) => ({ device, key }))
+  );
+
+  if (activeKeys.length !== 1) {
+    return {
+      error: {
+        status: 409,
+        message:
+          "Exactly one active registered device is required to create a profile package",
+      },
+    };
+  }
+
+  const [{ device, key }] = activeKeys;
+  if (requestedDeviceId && requestedDeviceId !== device.deviceId) {
+    return {
+      error: {
+        status: 404,
+        message: "Registered device not found",
+      },
+    };
+  }
+
+  return {
+    recipient: {
+      employeeId: employee._id,
+      deviceId: device.deviceId,
+      keyId: key.keyId,
+      keyVersion: key.keyVersion,
+      publicKeyPem: key.publicKeyPem,
+    },
+  };
+}
+
+async function sendEmployeeProfilePackage(req, res, employee, recipient, action) {
+  const { carrier, documentId, fileName } =
+    await createEmployeeProfilePackageCarrier(employee, recipient);
+
+  await recordAuditLog({
+    req,
+    actor: req.user,
+    action,
+    resourceType: "Employee",
+    resourceId: employee._id,
+    metadata: {
+      deviceId: recipient.deviceId,
+      documentId,
+    },
+    required: true,
+  });
+
+  res.setHeader("Cache-Control", "private, no-store");
+  res.setHeader("Content-Type", "application/pdf");
+  res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
+  return res.status(200).send(carrier);
+}
+
+export async function downloadOwnEmployeeProfilePackage(req, res, next) {
+  try {
+    const { deviceId } = req.body || {};
+    if (
+      typeof deviceId !== "string" ||
+      !PROFILE_DEVICE_ID_PATTERN.test(deviceId)
+    ) {
+      return res.status(400).json({
+        status: "error",
+        message: "A valid registered deviceId is required",
+      });
+    }
+
+    const employee = await Employee.findOne({
+      _id: req.user.employeeId,
+      employmentStatus: "active",
+    }).lean();
+    if (!employee) {
+      return res.status(404).json({
+        status: "error",
+        message: "Employee not found",
+      });
+    }
+
+    const result = await findProfilePackageRecipient(employee, deviceId);
+    if (result.error) {
+      return res.status(result.error.status).json({
+        status: "error",
+        message: result.error.message,
+      });
+    }
+
+    return await sendEmployeeProfilePackage(
+      req,
+      res,
+      employee,
+      result.recipient,
+      "EMPLOYEE_PROFILE_PACKAGE_DOWNLOADED"
+    );
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function downloadEmployeeProfilePackage(req, res, next) {
+  try {
+    const employee = await Employee.findOne({
+      _id: req.params.id,
+      employmentStatus: "active",
+    }).lean();
+    if (!employee) {
+      return res.status(404).json({
+        status: "error",
+        message: "Employee not found",
+      });
+    }
+
+    const result = await findProfilePackageRecipient(employee);
+    if (result.error) {
+      return res.status(result.error.status).json({
+        status: "error",
+        message: result.error.message,
+      });
+    }
+
+    return await sendEmployeeProfilePackage(
+      req,
+      res,
+      employee,
+      result.recipient,
+      "EMPLOYEE_PROFILE_PACKAGE_ADMIN_DOWNLOADED"
+    );
+  } catch (err) {
+    return next(err);
+  }
+}
 
 export async function createEmployee(req, res, next) {
   try {

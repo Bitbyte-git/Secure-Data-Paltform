@@ -27,6 +27,10 @@
             <Label x:Name="StatusLabel"
                    Text="Sign in to set up this device."
                    LineBreakMode="WordWrap" />
+            <Button x:Name="DownloadPackageButton"
+                    Text="Download and open profile from server"
+                    IsEnabled="False"
+                    Clicked="OnDownloadPackageClicked" />
             <Button x:Name="OpenPackageButton"
                     Text="Open encrypted WhatsApp PDF"
                     IsEnabled="False"

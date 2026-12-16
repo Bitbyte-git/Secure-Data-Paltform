@@ -17,6 +17,7 @@ export function EmployeeDetailsPage() {
   const [form, setForm] = useState({});
   const [loading, setLoading] = useState(false);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [downloadingProfilePackage, setDownloadingProfilePackage] = useState(false);
   const [unlockSecret, setUnlockSecret] = useState("");
   const [viewSecret, setViewSecret] = useState("");
   const [msg, setMsg] = useState("");
@@ -109,6 +110,50 @@ export function EmployeeDetailsPage() {
       setError(err.response?.data?.message || "Failed to download PDF");
     } finally {
       setDownloadingPdf(false);
+    }
+  }
+
+  async function handleDownloadProfilePackage() {
+    setDownloadingProfilePackage(true);
+    setError("");
+    setMsg("");
+    try {
+      const res = await api.post(
+        `/employees/${id}/profile-package`,
+        {},
+        {
+          responseType: "blob",
+          headers: { "X-Employee-View-Secret": viewSecret },
+        }
+      );
+      const disposition = res.headers["content-disposition"] || "";
+      const match = disposition.match(/filename="([^"]+)"/);
+      const fileName = match ? match[1] : "employee-profile.pdf";
+      const url = window.URL.createObjectURL(
+        new Blob([res.data], { type: "application/pdf" })
+      );
+      const link = document.createElement("a");
+      link.href = url;
+      link.setAttribute("download", fileName);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+      setMsg(
+        "Encrypted profile package downloaded. It can only be opened on the employee's registered viewer device."
+      );
+    } catch (err) {
+      let message = err.response?.data?.message;
+      if (err.response?.data instanceof Blob) {
+        try {
+          message = JSON.parse(await err.response.data.text()).message;
+        } catch {
+          message = "";
+        }
+      }
+      setError(message || "Failed to download profile package");
+    } finally {
+      setDownloadingProfilePackage(false);
     }
   }
 
@@ -208,6 +253,17 @@ export function EmployeeDetailsPage() {
               disabled={downloadingPdf}
             >
               {downloadingPdf ? "Generating PDF..." : "Generate & Download PDF"}
+            </Button>
+          )}
+          {canDownloadPdf && employee.employmentStatus === "active" && (
+            <Button
+              variant="secondary"
+              onClick={handleDownloadProfilePackage}
+              disabled={downloadingProfilePackage}
+            >
+              {downloadingProfilePackage
+                ? "Preparing encrypted package..."
+                : "Download app-encrypted package"}
             </Button>
           )}
           <Button

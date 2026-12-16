@@ -4,6 +4,8 @@ import {
   archiveEmployee,
   confirmEmployeeImport,
   createEmployee,
+  downloadEmployeeProfilePackage,
+  downloadOwnEmployeeProfilePackage,
   getEmployeeById,
   listEmployees,
   previewEmployeeImport,
@@ -22,6 +24,8 @@ import {
   employeeReadUserRateLimiter,
   employeeWriteIpRateLimiter,
   employeeWriteUserRateLimiter,
+  pdfIpRateLimiter,
+  pdfUserRateLimiter,
 } from "../middleware/rateLimiter.js";
 import {
   validateEmployeeListQuery,
@@ -72,6 +76,20 @@ router.post(
   }),
   confirmEmployeeImport
 );
+router.post(
+  "/profile-package",
+  authorize("employee"),
+  pdfIpRateLimiter,
+  pdfUserRateLimiter,
+  employeeDecryptionIpRateLimiter,
+  employeeDecryptionUserRateLimiter,
+  auditSensitiveAction({
+    action: "EMPLOYEE_PROFILE_PACKAGE_DOWNLOAD_ATTEMPT",
+    resourceType: "Employee",
+    getResourceId: (req) => req.user.employeeId,
+  }),
+  downloadOwnEmployeeProfilePackage
+);
 
 router.get(
   "/:employeeId/public-keys",
@@ -85,6 +103,22 @@ router.get(
     getResourceId: (req) => req.params.employeeId,
   }),
   listEmployeePublicKeys
+);
+router.post(
+  "/:id/profile-package",
+  authorize("admin"),
+  validateObjectIdParam("id"),
+  pdfIpRateLimiter,
+  pdfUserRateLimiter,
+  employeeDecryptionIpRateLimiter,
+  employeeDecryptionUserRateLimiter,
+  requireEmployeeDataViewSecret,
+  auditSensitiveAction({
+    action: "EMPLOYEE_PROFILE_PACKAGE_ADMIN_DOWNLOAD_ATTEMPT",
+    resourceType: "Employee",
+    getResourceId: (req) => req.params.id,
+  }),
+  downloadEmployeeProfilePackage
 );
 router.get(
   "/",

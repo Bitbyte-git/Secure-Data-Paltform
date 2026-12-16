@@ -31,6 +31,8 @@ Authenticated access tokens are bound to an active, unrevoked refresh-session re
 - `POST /api/employees` — Manually create one active employee record (`admin` with completed MFA); validates the profile and international phone number, encrypts the record at rest, and stores keyed lookup hashes.
 - `GET /api/employees/:id` — Decrypt employee details (`admin` with completed MFA and `X-Employee-View-Secret`).
 - `GET /api/employees/:employeeId/public-keys` — List active device public keys (`admin` with completed MFA or the linked employee account).
+- `POST /api/employees/:id/profile-package` — Download an encrypted PROFILE PDF bound to the employee's single active device (`admin` with completed MFA and `X-Employee-View-Secret`).
+- `POST /api/employees/profile-package` — Download the signed-in employee's own encrypted PROFILE PDF; body is `{ "deviceId": "..." }`. The device must be the employee's single active registered device.
 - `PUT /api/employees/:id` — Re-encrypt approved employee fields (`admin` with completed MFA and `X-Employee-View-Secret`).
 - `DELETE /api/employees/:id` — Archive an employee (`admin` with completed MFA).
 - `POST /api/employees/import/preview` and `/api/employees/import/confirm` — Import employee records (`admin` with completed MFA).

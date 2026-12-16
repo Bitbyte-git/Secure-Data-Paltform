@@ -35,7 +35,7 @@ Install `qpdf` on the host OS so `encryptPdfAes256Rev6` can apply genuine PDF 2.
 
 ## MAUI Employee Profile Viewer
 
-The Android MAUI app in `secure-data-viewer` signs in with an employee account, registers this device's public key, and keeps its private key in OS-protected secure storage. Choose the encrypted PROFILE PDF received from WhatsApp to extract and decrypt its package on-device. The app displays a limited employee profile and can open a locally generated PDF; salary and banking identifiers are excluded from that rendered view.
+The Android MAUI app in `secure-data-viewer` signs in with an employee account, registers this device's public key, and keeps its private key in OS-protected secure storage. Employees can download and open their encrypted PROFILE package directly in the app, or choose the encrypted PDF received from WhatsApp. Administrators can also download a device-encrypted package from an unlocked employee record in the admin panel. Packages are bound to the employee's single active registered device. The app displays a limited employee profile and can open a locally generated PDF; salary and banking identifiers are excluded from that rendered view.
 
 To publish a standalone Android APK, install the .NET 8 SDK and MAUI workload, Android SDK platform 34, Build Tools 34.0.0, platform-tools, NDK 26.3.11579264, and JDK 21. Configure `ANDROID_SDK_ROOT` and `JAVA_HOME`, then run from the repository root:
 
@@ -43,7 +43,7 @@ To publish a standalone Android APK, install the .NET 8 SDK and MAUI workload, A
 dotnet publish .\secure-data-viewer\SecureDataProfileViewer.csproj -f net8.0-android -p:PublishProfile=Android-Standalone
 ```
 
-At sign-in, enter the HTTPS backend base URL and use an active employee account linked to an employee record. Import the PDF using the device's file picker. iOS builds require a Mac host. The Android target compiles, but on-device behavior, production AWS KMS, and live WhatsApp delivery still need separate testing.
+At sign-in, enter the HTTPS backend base URL and use an active employee account linked to an employee record. Use the in-app download button or import the PDF using the device's file picker. iOS builds require a Mac host. Production AWS KMS and live WhatsApp delivery still need separate testing.
 
 ## Secure Document PDF Transport Proof of Concept
 

@@ -1,4 +1,3 @@
-import crypto from "node:crypto";
 import { ApplicationSettings } from "../models/ApplicationSettings.js";
 import { env } from "../config/env.js";
 import { Customer } from "../models/Customer.js";
@@ -9,8 +8,7 @@ import { EncryptedCustomerData } from "../models/EncryptedCustomerData.js";
 import { WhatsAppDelivery } from "../models/WhatsAppDelivery.js";
 import { WhatsAppProfileRequest } from "../models/WhatsAppProfileRequest.js";
 import { decryptAuthorizedPayload } from "../services/encryption/authorizedDecryptionService.js";
-import { createEmployeeProfilePdfCarrier } from "../services/employees/employeeProfileCarrierService.js";
-import { createEmployeeProfilePackageV2 } from "../services/employees/employeeProfilePackageService.js";
+import { createEmployeeProfilePackageCarrier } from "../services/employees/employeeProfilePackageDeliveryService.js";
 import { decryptEmployeePayload } from "../services/employees/employeeDecryptionService.js";
 import {
   encryptPdfAes256Rev6,
@@ -414,21 +412,16 @@ async function processProfileRequest(message, req) {
     await profileRequest.updateOne({
       $set: { employeeId: employee._id, deviceId: device.deviceId },
     });
-    const documentId = crypto.randomUUID();
-    const securePackage = await createEmployeeProfilePackageV2({
+    const { carrier, fileName } = await createEmployeeProfilePackageCarrier(
       employee,
-      recipient: {
+      {
         employeeId: employee._id,
         deviceId: device.deviceId,
         keyId: key.keyId,
         keyVersion: key.keyVersion,
         publicKeyPem: key.publicKeyPem,
-      },
-      documentId,
-      fileName: "employee-profile.pdf",
-    });
-    const carrier = await createEmployeeProfilePdfCarrier(securePackage);
-    const fileName = "employee-profile.pdf";
+      }
+    );
     const { mediaId } = await uploadMediaBuffer(carrier, fileName);
 
     delivery = await WhatsAppDelivery.create({
