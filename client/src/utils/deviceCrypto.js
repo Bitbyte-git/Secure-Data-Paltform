@@ -4,7 +4,16 @@ import {
   DhkemP256HkdfSha256,
   HkdfSha256,
 } from "@hpke/core";
-import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
+import {
+  decodePDFRawStream,
+  PDFArray,
+  PDFDict,
+  PDFDocument,
+  PDFName,
+  PDFRawStream,
+  StandardFonts,
+  rgb,
+} from "pdf-lib";
 
 const DB_NAME = "sdp-device-keystore";
 const STORE_NAME = "devices";
@@ -74,7 +83,7 @@ export async function generateAndStoreDeviceKeyPair(employeeId, deviceId) {
 
   const keyPair = await window.crypto.subtle.generateKey(
     { name: "ECDH", namedCurve: "P-256" },
-    false,
+    true,
     ["deriveBits", "deriveKey"]
   );
 
@@ -100,29 +109,28 @@ export async function generateAndStoreDeviceKeyPair(employeeId, deviceId) {
   return record;
 }
 
-export function extractPackageFromPdf(pdfArrayBuffer) {
-  const text = new TextDecoder("latin1").decode(pdfArrayBuffer);
-  const marker = '{"version":2,';
-  const start = text.indexOf(marker);
-  if (start === -1) {
-    throw new Error("No encrypted employee profile package v2 found in this PDF.");
-  }
-  let depth = 0;
-  let end = -1;
-  for (let i = start; i < text.length; i++) {
-    if (text[i] === "{") depth++;
-    else if (text[i] === "}") {
-      depth--;
-      if (depth === 0) {
-        end = i + 1;
-        break;
+export async function extractPackageFromPdf(pdfArrayBuffer) {
+  const pdfDoc = await PDFDocument.load(pdfArrayBuffer);
+  const names = pdfDoc.catalog.lookupMaybe(PDFName.of("Names"), PDFDict);
+  const embeddedFiles = names?.lookupMaybe(PDFName.of("EmbeddedFiles"), PDFDict);
+  const efNames = embeddedFiles?.lookupMaybe(PDFName.of("Names"), PDFArray);
+
+  if (efNames) {
+    for (let i = 0; i < efNames.size(); i += 2) {
+      const fileSpec = efNames.lookupMaybe(i + 1, PDFDict);
+      const efDict = fileSpec?.lookupMaybe(PDFName.of("EF"), PDFDict);
+      const stream = efDict?.lookupMaybe(PDFName.of("F"), PDFRawStream);
+      if (stream) {
+        const decoded = decodePDFRawStream(stream).decode();
+        const text = new TextDecoder("utf-8").decode(decoded);
+        if (text.trim().startsWith("{")) {
+          return JSON.parse(text);
+        }
       }
     }
   }
-  if (end === -1) {
-    throw new Error("Corrupted encrypted package in PDF.");
-  }
-  return JSON.parse(text.slice(start, end));
+
+  throw new Error("No encrypted employee profile package v2 found in this PDF.");
 }
 
 export async function decryptProfilePackageV2(pkg, privateKey) {
@@ -132,13 +140,18 @@ export async function decryptProfilePackageV2(pkg, privateKey) {
     aead: new Aes256Gcm(),
   });
 
-  const enc = base64ToUint8Array(pkg.hpke.enc);
-  const wrappedDek = base64ToUint8Array(pkg.hpke.ciphertext);
-  const aad = new TextEncoder().encode(JSON.stringify(pkg.metadata));
+  const { version, encryption, keyEnvelope, integrity, ...metadata } = pkg;
+  const enc = base64ToUint8Array(keyEnvelope.enc);
+  const wrappedDek = base64ToUint8Array(keyEnvelope.ciphertext);
+  const aad = new TextEncoder().encode(JSON.stringify(metadata));
+  const info = new Uint8Array(
+    await window.crypto.subtle.digest("SHA-256", aad)
+  );
 
   const recipient = await suite.createRecipientContext({
     recipientKey: privateKey,
     enc,
+    info,
   });
   const dekBytes = await recipient.open(wrappedDek, aad);
 
@@ -150,16 +163,17 @@ export async function decryptProfilePackageV2(pkg, privateKey) {
     ["decrypt"]
   );
 
-  const nonce = base64ToUint8Array(pkg.payload.nonce);
-  const ciphertext = base64ToUint8Array(pkg.payload.ciphertext);
-  const authTag = base64ToUint8Array(pkg.payload.authTag);
+  const nonce = base64ToUint8Array(encryption.nonce);
+  const ciphertext = base64ToUint8Array(encryption.ciphertext);
+  const authTag = base64ToUint8Array(encryption.tag);
+  const payloadAad = new TextEncoder().encode(encryption.aadContext);
 
   const combined = new Uint8Array(ciphertext.length + authTag.length);
   combined.set(ciphertext, 0);
   combined.set(authTag, ciphertext.length);
 
   const decryptedBuf = await window.crypto.subtle.decrypt(
-    { name: "AES-GCM", iv: nonce, additionalData: aad },
+    { name: "AES-GCM", iv: nonce, additionalData: payloadAad },
     aesKey,
     combined
   );

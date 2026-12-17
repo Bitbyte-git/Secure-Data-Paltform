@@ -70,7 +70,7 @@ export function EmployeePortalPage() {
     setMsg("");
     try {
       const buf = await file.arrayBuffer();
-      const pkg = extractPackageFromPdf(buf);
+      const pkg = await extractPackageFromPdf(buf);
       const profile = await decryptProfilePackageV2(pkg, device.privateKey);
       if (pdfUrl) URL.revokeObjectURL(pdfUrl);
       const url = await generateReadableProfilePdf(profile);
