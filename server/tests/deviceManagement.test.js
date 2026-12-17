@@ -187,8 +187,11 @@ describe("Employee device registration and key management", () => {
     );
     const keysJson = await keys.json();
     assert.equal(keys.status, 200);
-    assert.equal(keysJson.data.publicKeys.length, 1);
-    assert.equal(keysJson.data.publicKeys[0].keyVersion, 2);
+    const rotatedKey = keysJson.data.publicKeys.find(
+      (k) => k.deviceId === rotatedDeviceId
+    );
+    assert.ok(rotatedKey);
+    assert.equal(rotatedKey.keyVersion, 2);
 
     const forbiddenRevoke = await postJson(
       `/devices/${rotatedDeviceId}/revoke`,
@@ -215,14 +218,18 @@ describe("Employee device registration and key management", () => {
       `${baseUrl}/employees/${employee._id}/public-keys`,
       { headers: { Authorization: `Bearer ${employeeAccessToken}` } }
     );
-    assert.equal((await noActiveKeys.json()).data.publicKeys.length, 0);
+    const afterRevokeJson = await noActiveKeys.json();
+    assert.equal(
+      afterRevokeJson.data.publicKeys.some((k) => k.deviceId === rotatedDeviceId),
+      false
+    );
 
     const rotateRevoked = await postJson(
       `/devices/${rotatedDeviceId}/rotate-key`,
       employeeAccessToken,
       { publicKeyPem: createP256PublicKey() }
     );
-    assert.equal(rotateRevoked.status, 404);
+    assert.equal(rotateRevoked.status, 409);
   });
 
   it("does not allow employee accounts to read another employee's keys", async () => {

@@ -25,6 +25,7 @@ const navGroups = [
       { to: "/customers", label: "Customers", icon: Users },
       { to: "/customers/new", label: "Add customer", icon: UserPlus },
       { to: "/employees", label: "Employees", icon: Users, adminOnly: true },
+      { to: "/secure-device/register", label: "Device & Viewer", icon: Shield },
     ],
   },
   {

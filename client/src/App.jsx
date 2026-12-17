@@ -15,6 +15,7 @@ import { DashboardPage } from "./pages/DashboardPage";
 import { DocumentsPage } from "./pages/DocumentsPage";
 import { EmployeeDetailsPage } from "./pages/EmployeeDetailsPage";
 import { EmployeeImportPage } from "./pages/EmployeeImportPage";
+import { EmployeePortalPage } from "./pages/EmployeePortalPage";
 import { EmployeesPage } from "./pages/EmployeesPage";
 import { EncryptionPage } from "./pages/EncryptionPage";
 import { LoginPage } from "./pages/LoginPage";
@@ -58,6 +59,9 @@ export default function App() {
             }
           >
             <Route index element={<DashboardPage />} />
+            <Route path="employee-portal" element={<EmployeePortalPage />} />
+            <Route path="secure-device/register" element={<EmployeePortalPage />} />
+            <Route path="secure-device/viewer" element={<EmployeePortalPage />} />
             <Route path="customers" element={<CustomerListPage />} />
             <Route path="customers/new" element={<AddCustomerPage />} />
             <Route path="customers/:id" element={<CustomerDetailsPage />} />

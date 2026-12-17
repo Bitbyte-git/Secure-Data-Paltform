@@ -21,6 +21,18 @@ export function EmployeesPage() {
     Designation: "",
     Date_of_Joining: "",
     Employment_Type: "",
+    Date_of_Birth: "",
+    Gender: "",
+    Address: "",
+    City: "",
+    State: "",
+    Postal_Code: "",
+    Emergency_Contact_Name: "",
+    Emergency_Contact_Phone: "",
+    Salary_INR: "",
+    Bank_Account_Number: "",
+    IFSC_Code: "",
+    PAN_Number: "",
   };
   const [employees, setEmployees] = useState([]);
   const [manualEmployee, setManualEmployee] = useState(emptyManualEmployee);
@@ -67,8 +79,14 @@ export function EmployeesPage() {
       setSuccess("Employee added and encrypted successfully.");
       await loadEmployees(search);
     } catch (err) {
+      const fieldErrors = err.response?.data?.errors;
+      const details = fieldErrors
+        ? Object.entries(fieldErrors)
+            .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(", ") : v}`)
+            .join(" | ")
+        : "";
       setManualEntryError(
-        err.response?.data?.message || "Failed to add employee"
+        details || err.response?.data?.message || "Failed to add employee"
       );
     } finally {
       setSavingManualEmployee(false);
@@ -318,6 +336,132 @@ export function EmployeesPage() {
               })
             }
           />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Input
+              label="Date of Birth"
+              type="date"
+              value={manualEmployee.Date_of_Birth}
+              onChange={(e) =>
+                setManualEmployee({
+                  ...manualEmployee,
+                  Date_of_Birth: e.target.value,
+                })
+              }
+            />
+            <Input
+              label="Gender"
+              value={manualEmployee.Gender}
+              onChange={(e) =>
+                setManualEmployee({
+                  ...manualEmployee,
+                  Gender: e.target.value,
+                })
+              }
+            />
+            <Input
+              label="Postal Code"
+              value={manualEmployee.Postal_Code}
+              onChange={(e) =>
+                setManualEmployee({
+                  ...manualEmployee,
+                  Postal_Code: e.target.value,
+                })
+              }
+            />
+            <Input
+              label="City"
+              value={manualEmployee.City}
+              onChange={(e) =>
+                setManualEmployee({
+                  ...manualEmployee,
+                  City: e.target.value,
+                })
+              }
+            />
+            <Input
+              label="State"
+              value={manualEmployee.State}
+              onChange={(e) =>
+                setManualEmployee({
+                  ...manualEmployee,
+                  State: e.target.value,
+                })
+              }
+            />
+          </div>
+          <Input
+            label="Address"
+            value={manualEmployee.Address}
+            onChange={(e) =>
+              setManualEmployee({
+                ...manualEmployee,
+                Address: e.target.value,
+              })
+            }
+          />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Input
+              label="Emergency Contact Name"
+              value={manualEmployee.Emergency_Contact_Name}
+              onChange={(e) =>
+                setManualEmployee({
+                  ...manualEmployee,
+                  Emergency_Contact_Name: e.target.value,
+                })
+              }
+            />
+            <Input
+              label="Emergency Contact Phone"
+              value={manualEmployee.Emergency_Contact_Phone}
+              onChange={(e) =>
+                setManualEmployee({
+                  ...manualEmployee,
+                  Emergency_Contact_Phone: e.target.value,
+                })
+              }
+            />
+            <Input
+              label="Salary (INR)"
+              type="number"
+              value={manualEmployee.Salary_INR}
+              onChange={(e) =>
+                setManualEmployee({
+                  ...manualEmployee,
+                  Salary_INR: e.target.value,
+                })
+              }
+            />
+            <Input
+              label="Bank Account Number"
+              value={manualEmployee.Bank_Account_Number}
+              onChange={(e) =>
+                setManualEmployee({
+                  ...manualEmployee,
+                  Bank_Account_Number: e.target.value,
+                })
+              }
+            />
+            <Input
+              label="IFSC Code"
+              value={manualEmployee.IFSC_Code}
+              onChange={(e) =>
+                setManualEmployee({
+                  ...manualEmployee,
+                  IFSC_Code: e.target.value,
+                })
+              }
+            />
+            <Input
+              label="PAN Number"
+              value={manualEmployee.PAN_Number}
+              onChange={(e) =>
+                setManualEmployee({
+                  ...manualEmployee,
+                  PAN_Number: e.target.value,
+                })
+              }
+            />
+          </div>
           <p className="text-xs text-slate-500">
             New records are created as active and encrypted at rest. The phone
             number is needed for WhatsApp PROFILE delivery.
