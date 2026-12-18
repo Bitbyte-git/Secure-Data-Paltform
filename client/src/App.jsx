@@ -7,10 +7,7 @@ import {
 } from "react-router-dom";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { DashboardLayout } from "./layouts/DashboardLayout";
-import { AddCustomerPage } from "./pages/AddCustomerPage";
 import { AuditLogsPage } from "./pages/AuditLogsPage";
-import { CustomerDetailsPage } from "./pages/CustomerDetailsPage";
-import { CustomerListPage } from "./pages/CustomerListPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { DocumentsPage } from "./pages/DocumentsPage";
 import { EmployeeDetailsPage } from "./pages/EmployeeDetailsPage";
@@ -62,9 +59,6 @@ export default function App() {
             <Route path="employee-portal" element={<EmployeePortalPage />} />
             <Route path="secure-device/register" element={<EmployeePortalPage />} />
             <Route path="secure-device/viewer" element={<EmployeePortalPage />} />
-            <Route path="customers" element={<CustomerListPage />} />
-            <Route path="customers/new" element={<AddCustomerPage />} />
-            <Route path="customers/:id" element={<CustomerDetailsPage />} />
             <Route path="employees" element={<EmployeesPage />} />
             <Route path="employees/import" element={<EmployeeImportPage />} />
             <Route path="employees/:id" element={<EmployeeDetailsRoute />} />

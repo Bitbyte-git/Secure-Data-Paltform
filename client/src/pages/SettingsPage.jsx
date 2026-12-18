@@ -173,6 +173,29 @@ export function SettingsPage() {
 
             <div>
               <label className="block text-sm font-medium text-slate-700">
+                WhatsApp Employee Delivery Mode
+              </label>
+              <select
+                value={settings.whatsappDeliveryMode || "hpke_carrier"}
+                onChange={(e) =>
+                  setSettings({
+                    ...settings,
+                    whatsappDeliveryMode: e.target.value,
+                  })
+                }
+                className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
+              >
+                <option value="hpke_carrier">
+                  HPKE Encrypted Carrier (Decrypt in Web Viewer)
+                </option>
+                <option value="password_pdf">
+                  Password-Protected PDF (AES-256 Rev 6, Open in Any PDF Reader)
+                </option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-slate-700">
                 Data Retention (Days)
               </label>
               <input

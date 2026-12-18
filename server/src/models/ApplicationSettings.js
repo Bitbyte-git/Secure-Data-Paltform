@@ -20,6 +20,11 @@ const applicationSettingsSchema = new mongoose.Schema(
       default: "local",
     },
     whatsappEnabled: { type: Boolean, default: false },
+    whatsappDeliveryMode: {
+      type: String,
+      enum: ["hpke_carrier", "password_pdf"],
+      default: "hpke_carrier",
+    },
     retentionDays: { type: Number, default: 365 },
     updatedBy: {
       type: mongoose.Schema.Types.ObjectId,

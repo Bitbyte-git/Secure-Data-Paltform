@@ -20,13 +20,20 @@ export async function getSettings(req, res, next) {
 
 export async function updateSettings(req, res, next) {
   try {
-    const { pdfPasswordPolicy, kmsProvider, whatsappEnabled, retentionDays } = req.body;
+    const {
+      pdfPasswordPolicy,
+      kmsProvider,
+      whatsappEnabled,
+      whatsappDeliveryMode,
+      retentionDays,
+    } = req.body;
     const settings = await ApplicationSettings.findOneAndUpdate(
       { key: "global" },
       {
         ...(pdfPasswordPolicy !== undefined && { pdfPasswordPolicy }),
         ...(kmsProvider !== undefined && { kmsProvider }),
         ...(whatsappEnabled !== undefined && { whatsappEnabled }),
+        ...(whatsappDeliveryMode !== undefined && { whatsappDeliveryMode }),
         ...(retentionDays !== undefined && { retentionDays }),
         updatedBy: req.user._id,
       },
